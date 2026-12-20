@@ -67,11 +67,13 @@ a{color:var(--accent)}
     ② 공포·과매도: 공포·탐욕지수 25 이하이거나 일봉 RSI 35 미만이면 충족으로 봐요.<br>
     ③ 저점 방어: 최근 7일 안에 30일 저점을 새로 깨지 않았으면 충족으로 봐요.<br>
     ④ 추세 전환: 완성된 4시간봉 기준 EMA20 &gt; EMA50 &gt; EMA200이고 종가가 EMA20 위면 충족으로 봐요.<br>
-    3개 이상 충족이면 “가격 기준 분할 구간”, 4개 모두 충족이면 “추세 진입 구간”으로 표시해요. 투자 권유가 아니에요.<br><br>
+    ⑤ ETF 자금 유입: 미국 현물 ETF 최근 5거래일 누적 순유입이 양수면 충족으로 봐요.<br>
+    ⑥ 금리·신용스프레드: 미국 10년물 금리와 하이일드 스프레드가 둘 다 20거래일 전보다 낮으면 충족으로 봐요. 가상자산이 경제 지표에 조금 선행할 수 있어, 이 항목은 뒤따라 확인되는 신호로 봐요.<br>
+    3개 충족이면 “관심 구간”, 4~5개면 “가격 기준 분할 구간”, 6개 모두 충족이면 “추세 진입 구간”으로 표시해요. 투자 권유가 아니에요.<br><br>
     출처: 가격·캔들 <a href="https://docs.upbit.com/kr" target="_blank" rel="noopener">업비트 공개 API</a>,
     공포·탐욕 <a href="https://alternative.me/crypto/fear-and-greed-index/" target="_blank" rel="noopener">alternative.me</a>,
-    BTC ETF 자금 <a href="https://21btc.cc/ai/api" target="_blank" rel="noopener">21btc.cc</a>(원자료 Farside Investors),
-    경제 지표 <a href="https://fred.stlouisfed.org/" target="_blank" rel="noopener">FRED</a>.
+    ETF 자금 <a href="https://www.cryptosocial.media/data/bitcoin-etf-flows" target="_blank" rel="noopener">cryptosocial.media</a>(원자료 Farside Investors),
+    경제 지표 <a href="https://fred.stlouisfed.org/" target="_blank" rel="noopener">FRED</a> DGS10·BAMLH0A0HYM2(공개 미러 CSV 경유).
   </div>
 </main>
 
@@ -117,7 +119,7 @@ function sparkline(canvas, values) {
   ctx.strokeStyle = '#6ea8ff'; ctx.lineWidth = 2; ctx.stroke();
 }
 
-async function loadCoin(market, name, fearValue) {
+async function loadCoin(market, name, fearValue, etf, macro) {
   const [tickerArr, dailyRaw, h4Raw] = await Promise.all([
     getJSON('https://api.upbit.com/v1/ticker?markets=' + market),
     getJSON('https://api.upbit.com/v1/candles/days?market=' + market + '&count=200'),
@@ -143,11 +145,13 @@ async function loadCoin(market, name, fearValue) {
     {ok: units > 0, title: '낙폭 분할 구간', detail: `200일 고점 ${fmtKRW(high200)} 대비 ${fmtPct(drawdown)}` + (units ? ` · ${units}유닛 구간` : ' · 아직 -20% 전')},
     {ok: (fearValue !== null && fearValue <= 25) || (r !== null && r < 35), title: '공포·과매도', detail: `일봉 RSI ${r === null ? '확인 안 됨' : r.toFixed(1)} · 공포·탐욕 ${fearValue === null ? '확인 안 됨' : fearValue}`},
     {ok: defended, title: '저점 방어', detail: `30일 저점 ${fmtKRW(low30)} · 최근 7일 저점 ${fmtKRW(low7)}`},
-    {ok: trend, title: '추세 전환 (B 방식 EMA)', detail: `4시간 EMA20 ${fmtKRW(e20)} / EMA50 ${fmtKRW(e50)} / EMA200 ${fmtKRW(e200)}`}
+    {ok: trend, title: '추세 전환 (B 방식 EMA)', detail: `4시간 EMA20 ${fmtKRW(e20)} / EMA50 ${fmtKRW(e50)} / EMA200 ${fmtKRW(e200)}`},
+    {ok: !!etf && etf.sum5 > 0, title: 'ETF 자금 유입', detail: etf ? `미국 현물 ETF 최근 5거래일 누적 ${fmtUSDm(etf.sum5)} (${etf.date} 기준)` : 'ETF 자금 확인 안 됨'},
+    {ok: !!macro && macro.fundingOk, title: '금리·신용스프레드 (하이일드)', detail: macro ? `미 10년물 ${macro.u.value.toFixed(2)}% · 하이일드 스프레드 ${macro.h.value.toFixed(2)}% (${macro.h.date} 기준, 20거래일 전 ${macro.h20.value.toFixed(2)}%)` : '경제 지표 확인 안 됨'}
   ];
   const score = checks.filter(c => c.ok).length;
-  const verdict = score === 4 ? '추세 진입 구간' : score >= 3 ? '가격 기준 분할 구간' : score === 2 ? '관심 구간' : '아직 아님';
-  const cls = score >= 3 ? 'good' : score === 2 ? 'warn' : '';
+  const verdict = score === 6 ? '추세 진입 구간' : score >= 4 ? '가격 기준 분할 구간' : score === 3 ? '관심 구간' : '아직 아님';
+  const cls = score >= 4 ? 'good' : score === 3 ? 'warn' : '';
 
   const el = document.createElement('article');
   el.className = 'card';
@@ -155,7 +159,7 @@ async function loadCoin(market, name, fearValue) {
     <h2>${name} <span class="muted">${market}</span></h2>
     <div class="price">${fmtKRW(t.trade_price)}</div>
     <div class="muted">24시간 ${fmtPct(t.signed_change_rate * 100)} · 고점 대비 ${fmtPct(drawdown)}</div>
-    <span class="verdict ${cls}">${score}/4 · ${verdict}</span>
+    <span class="verdict ${cls}">${score}/6 · ${verdict}</span>
     <canvas aria-label="${name} 최근 90일 종가 흐름"></canvas>
     <ul class="checks">${checks.map(c => `
       <li class="${c.ok ? 'ok' : 'no'}"><span class="dot">${c.ok ? '✓' : '–'}</span>
@@ -165,70 +169,85 @@ async function loadCoin(market, name, fearValue) {
   return el;
 }
 
-async function loadETF() {
+async function fetchETF(fund) {
+  const j = await getJSON('https://www.cryptosocial.media/api/v1/data/etf-flows?fund=' + fund);
+  const days = j.data.days.filter(d => Number.isFinite(d.net_flow_usd_m)).slice(0, 5);
+  if (days.length < 5) throw new Error(fund + ' ETF 데이터 부족');
+  return {sum5: days.reduce((a, d) => a + d.net_flow_usd_m, 0), latest: days[0].net_flow_usd_m, date: days[0].date};
+}
+function renderETF(btc, eth) {
   const box = document.getElementById('etf');
-  try {
-    const j = await getJSON('https://21btc.cc/api/v1/etf');
-    const d = j.data, tot = d.totals;
-    box.innerHTML = `<div class="kv">
-      <span>BTC ETF 최근 자금 (${tot.lastDate})</span><b>${fmtUSDm(tot.last)}</b>
-      <span>최근 5거래일 합계</span><b>${fmtUSDm(tot.sum5)}</b>
-      <span>최근 20거래일 합계</span><b>${fmtUSDm(tot.sum20)}</b>
-      <span>ETH ETF 자금</span><b>확인 안 됨</b>
-    </div>
-    <p class="muted">미국 현물 BTC ETF 기준, 원자료 ${d.flows_source}. ETH는 키 없이 브라우저에서 바로 불러올 공개 소스를 확인하지 못해 비워 둬요.</p>`;
-  } catch (e) {
-    box.innerHTML = '<span class="error">ETF 자금 확인 안 됨</span><p class="muted">공개 소스 응답을 받지 못했어요. 잠시 뒤 새로고침해 주세요.</p>';
-  }
+  const row = (label, v) => v
+    ? `<span>${label} 최근 5거래일 누적 (${v.date})</span><b>${fmtUSDm(v.sum5)}</b>`
+    : `<span>${label} ETF 자금</span><b>확인 안 됨</b>`;
+  box.innerHTML = `<div class="kv">${row('BTC', btc)}${row('ETH', eth)}</div>
+    <p class="muted">미국 현물 ETF 기준, 원자료 Farside Investors. 5거래일 누적이 양수면 점검 항목 충족이에요.</p>`;
 }
 
-async function fredSeries(id) {
-  const start = new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10);
-  const url = `https://fred.stlouisfed.org/graph/fredgraph.csv?id=${id}&cosd=${start}`;
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(id + ' HTTP ' + r.status);
+// FRED 원본(DGS10·BAMLH0A0HYM2)을 매일 갱신하는 공개 미러 CSV.
+// FRED 직접 접속은 브라우저에서 막혀(CORS) 하이일드 값이 안 보이던 문제를 이 경로로 바꿨어요.
+const MACRO_CSV = 'https://raw.githubusercontent.com/raylia529/market-indicators-dashboard/main/data';
+async function csvSeries(file) {
+  const r = await fetch(`${MACRO_CSV}/${file}`);
+  if (!r.ok) throw new Error(file + ' HTTP ' + r.status);
   const rows = (await r.text()).trim().split(/\r?\n/).slice(1)
     .map(line => line.split(','))
-    .filter(p => p[1] && p[1] !== '.')
+    .filter(p => p[0] && p[1] && Number.isFinite(Number(p[1])))
     .map(p => ({date: p[0], value: Number(p[1])}));
-  if (rows.length < 21) throw new Error(id + ' 데이터 부족');
+  if (rows.length < 21) throw new Error(file + ' 데이터 부족');
   return rows;
 }
-async function loadMacro() {
+async function fetchMacro() {
+  const [ust, hy] = await Promise.all([
+    csvSeries('us-10-year-treasury-yield.csv'),
+    csvSeries('hy_oas.csv')
+  ]);
+  const u = ust[ust.length - 1], u20 = ust[ust.length - 21];
+  const h = hy[hy.length - 1], h20 = hy[hy.length - 21];
+  const freshCutoff = new Date(Date.now() - 12 * 864e5).toISOString().slice(0, 10);
+  if (u.date < freshCutoff || h.date < freshCutoff) throw new Error('경제 지표 데이터가 오래됐어요');
+  return {u, u20, h, h20, fundingOk: u.value < u20.value && h.value < h20.value};
+}
+function renderMacro(macro) {
   const box = document.getElementById('macro');
-  try {
-    const [ust, hy] = await Promise.all([fredSeries('DGS10'), fredSeries('BAMLH0A0HYM2')]);
-    const u = ust[ust.length - 1], u20 = ust[ust.length - 21];
-    const h = hy[hy.length - 1], h20 = hy[hy.length - 21];
-    const fundingOk = u.value < u20.value && h.value < h20.value;
-    box.innerHTML = `<div class="kv">
-      <span>미국 10년물 금리 (${u.date})</span><b>${u.value.toFixed(2)}%</b>
-      <span>20거래일 전 대비</span><b>${fmtPct(u.value - u20.value).replace('%', '%p')}</b>
-      <span>하이일드 스프레드 (${h.date})</span><b>${h.value.toFixed(2)}%</b>
-      <span>20거래일 전 대비</span><b>${fmtPct(h.value - h20.value).replace('%', '%p')}</b>
-      <span>자금 조달 비용</span><b>${fundingOk ? '둘 다 하락 중' : '아직 하락 확인 안 됨'}</b>
-    </div>
-    <p class="muted">FRED DGS10 · BAMLH0A0HYM2. 이 항목만으로 매수 신호를 판단하지 않아요.</p>`;
-  } catch (e) {
-    box.innerHTML = '<span class="error">경제 지표 확인 안 됨</span><p class="muted">FRED 공개 CSV를 브라우저에서 직접 불러오지 못했어요(CORS 또는 응답 문제). 숫자 없이 비워 둬요.</p>';
+  if (!macro) {
+    box.innerHTML = '<span class="error">경제 지표 확인 안 됨</span><p class="muted">공개 미러 CSV 응답을 받지 못했어요. 숫자 없이 비워 둬요.</p>';
+    return;
   }
+  const {u, u20, h, h20, fundingOk} = macro;
+  box.innerHTML = `<div class="kv">
+    <span>미국 10년물 금리 (${u.date})</span><b>${u.value.toFixed(2)}%</b>
+    <span>20거래일 전 대비</span><b>${fmtPct(u.value - u20.value).replace('%', '%p')}</b>
+    <span>하이일드 스프레드 (${h.date})</span><b>${h.value.toFixed(2)}%</b>
+    <span>20거래일 전 대비</span><b>${fmtPct(h.value - h20.value).replace('%', '%p')}</b>
+    <span>자금 조달 비용</span><b>${fundingOk ? '둘 다 하락 중' : '아직 하락 확인 안 됨'}</b>
+  </div>
+  <p class="muted">FRED DGS10 · BAMLH0A0HYM2(공개 미러 경유). 이 항목만으로 매수 신호를 판단하지 않아요.</p>`;
 }
 
 async function load() {
   const coins = document.getElementById('coins');
   document.getElementById('updated').textContent = '불러오는 중…';
+  const settled = p => p.then(v => v, () => null);
+  const [fear, btcEtf, ethEtf, macro] = await Promise.all([
+    settled(getJSON('https://api.alternative.me/fng/?limit=1')),
+    settled(fetchETF('btc')),
+    settled(fetchETF('eth')),
+    settled(fetchMacro())
+  ]);
   let fearValue = null;
-  try {
-    const f = await getJSON('https://api.alternative.me/fng/?limit=1');
-    fearValue = Number(f.data[0].value);
-    document.getElementById('fear').textContent = `공포·탐욕지수 ${fearValue} (${f.data[0].value_classification})`;
-  } catch (e) {
+  if (fear) {
+    fearValue = Number(fear.data[0].value);
+    document.getElementById('fear').textContent = `공포·탐욕지수 ${fearValue} (${fear.data[0].value_classification})`;
+  } else {
     document.getElementById('fear').textContent = '공포·탐욕지수 확인 안 됨';
   }
+  renderETF(btcEtf, ethEtf);
+  renderMacro(macro);
   try {
     const cards = await Promise.all([
-      loadCoin('KRW-BTC', '비트코인', fearValue),
-      loadCoin('KRW-ETH', '이더리움', fearValue)
+      loadCoin('KRW-BTC', '비트코인', fearValue, btcEtf, macro),
+      loadCoin('KRW-ETH', '이더리움', fearValue, ethEtf, macro)
     ]);
     coins.replaceChildren(...cards);
     document.getElementById('updated').textContent =
@@ -237,8 +256,6 @@ async function load() {
     coins.innerHTML = '<article class="card"><h2 class="error">시세 확인 안 됨</h2><p class="muted">업비트 공개 API 응답을 받지 못했어요. 잠시 뒤 새로고침해 주세요.</p></article>';
     document.getElementById('updated').textContent = '갱신 실패';
   }
-  loadETF();
-  loadMacro();
 }
 document.getElementById('refresh').addEventListener('click', load);
 load();
